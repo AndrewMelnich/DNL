@@ -155,7 +155,7 @@ export default defineConfig(({ command }) => {
                         return 'js/[name].min.js';
                     },
 
-                    chunkFileNames: 'js/[name].min.js',
+                    chunkFileNames: 'js/[name]-[hash].min.js',
 
                     assetFileNames: assetFileName,
                 },

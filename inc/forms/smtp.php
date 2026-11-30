@@ -37,19 +37,3 @@ add_action('phpmailer_init', function ($phpmailer) {
         false
     );
 }, 10);
-
-
-add_action('phpmailer_init', function ($mail) {
-
-    $mail->SMTPDebug = 2;
-
-    $mail->Debugoutput = function ($message, $level) {
-        error_log("SMTP [$level]: $message");
-    };
-}, 20);
-
-add_action('wp_mail_failed', function ($error) {
-    error_log(
-        'SMTP FAILED: ' . $error->get_error_message()
-    );
-});

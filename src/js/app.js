@@ -1,13 +1,12 @@
 import { createScope } from './core/lifecycle.js';
 import { createMediaQueries } from './core/media.js';
-import { ScrollTrigger } from './core/gsap.js';
+import { gsap, ScrollTrigger } from './core/gsap.js';
 import { initAnimations } from './animations/index.js';
 import { initPageTransition } from './animations/page-transition.js';
 import { initSmoothScroll } from './features/smooth-scroll.js';
 import { initMenu } from './features/menu.js';
 import { initHeader } from './features/header.js';
 import { initPopups } from './features/popups.js';
-import { initSliders } from './features/sliders.js';
 import { initProjectDescriptions } from './features/project-descriptions.js';
 import { initTabs } from './features/tabs.js';
 import { initPageList } from './features/page-list.js';
@@ -39,7 +38,22 @@ export function initApp(root = document) {
         scope.add(initContactForms(root));
         scope.add(initIosBorder(root));
         scope.add(initCookies(root));
-        scope.add(initSliders(root, media));
+        if (root.querySelector('.swiper, .deals')) {
+            const sliders = new AbortController();
+            scope.add(() => sliders.abort());
+            import('./features/sliders.js')
+                .then(({ initSliders }) => {
+                    if (sliders.signal.aborted) return;
+                    // Pass shared dependencies so the chunk never reloads the versioned app entry.
+                    scope.add(initSliders(root, media, { createScope, gsap }));
+                    ScrollTrigger.refresh();
+                })
+                .catch((error) => {
+                    if (sliders.signal.aborted) return;
+                    // eslint-disable-next-line no-console
+                    console.error('Slider initialization failed', error);
+                });
+        }
         scope.add(initPostTitleHeight(root));
         scope.add(initLoadMorePosts(root, { onLoaded: () => ScrollTrigger.refresh() }));
         scope.add(initAuthor(root, media));

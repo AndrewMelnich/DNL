@@ -1,12 +1,12 @@
 import Swiper from 'swiper';
 import { A11y, Autoplay, Navigation, Pagination } from 'swiper/modules';
 import { initDealsSlider } from './deals-slider.js';
-import { createScope } from '../core/lifecycle.js';
 
-export function initSliders(root, media) {
+export function initSliders(root, media, runtime) {
+    const { createScope } = runtime;
     const scope = createScope();
     for (const section of root.querySelectorAll('.deals')) {
-        scope.add(initDealsSlider(section, media));
+        scope.add(initDealsSlider(section, media, runtime));
     }
     for (const slider of root.querySelectorAll('.swiper')) {
         const section = slider.closest('section');

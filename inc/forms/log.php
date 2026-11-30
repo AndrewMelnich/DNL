@@ -8,7 +8,6 @@ if (!defined('ABSPATH')) {
  * Temporary CF7 + WordPress Mail + SMTP diagnostics.
  *
  * Remove after debugging.
- * Keep the log file inaccessible over HTTP.
  */
 
 function frame_mail_request_id()
@@ -20,26 +19,6 @@ function frame_mail_request_id()
     }
 
     return $id;
-}
-
-function frame_mail_safe_error($message)
-{
-    $message = (string) $message;
-
-    // Redact email addresses and common credential fields.
-    $message = preg_replace(
-        '/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i',
-        '[EMAIL]',
-        $message
-    );
-
-    $message = preg_replace(
-        '/(password|passwd|token|secret|authorization)\s*[:=]\s*\S+/i',
-        '$1=[REDACTED]',
-        $message
-    );
-
-    return substr($message, 0, 500);
 }
 
 function frame_mail_log($event, array $data = [])
@@ -61,55 +40,66 @@ function frame_mail_log($event, array $data = [])
         return;
     }
 
-    $path = WP_CONTENT_DIR . '/themes/cf7-submissions.log';
-
-    if (is_link($path)) {
-        error_log('[frame CF7] Log path is a symbolic link');
+    $config_dir = is_file(ABSPATH . 'wp-config.php') ? ABSPATH : dirname(ABSPATH);
+    $log_dir = $config_dir . '/logs/contact-form-7';
+    if (!is_dir($log_dir) && !@mkdir($log_dir, 0750, true) && !is_dir($log_dir)) {
+        error_log('[frame CF7] Cannot create logs/contact-form-7');
         return;
     }
 
-    $file = @fopen($path, 'c+b');
-
+    $log_path = $log_dir . '/submissions.php';
+    $file = !is_link($log_path) ? @fopen($log_path, 'ab') : false;
     if ($file === false) {
-        error_log('[frame CF7] Cannot open log file');
+        error_log('[frame CF7] Cannot open logs/contact-form-7/submissions.php');
         return;
     }
 
     try {
         if (!flock($file, LOCK_EX)) {
+            error_log('[frame CF7] Cannot lock submissions.php');
             return;
         }
 
-        if (fseek($file, 0, SEEK_END) !== 0) {
+        $stat = fstat($file);
+        if ($stat === false) {
+            error_log('[frame CF7] Cannot read submissions.php metadata');
             return;
         }
 
-        $entry = $line . "\n";
-        $offset = 0;
-        $length = strlen($entry);
-
-        while ($offset < $length) {
-            $written = @fwrite(
-                $file,
-                substr($entry, $offset)
-            );
-
-            if ($written === false || $written === 0) {
-                error_log('[frame CF7] Log write failed');
-                return;
-            }
-
-            $offset += $written;
-        }
-
-        if (!fflush($file)) {
-            error_log('[frame CF7] Log flush failed');
+        $entry = $stat['size'] === 0 ? "<?php http_response_code(404); exit; __halt_compiler();\n" : '';
+        $entry .= $line . "\n";
+        if (@fwrite($file, $entry) !== strlen($entry) || !fflush($file)) {
+            error_log('[frame CF7] Cannot write submissions.php');
         }
     } finally {
         fclose($file);
     }
 }
 
+add_filter('rest_pre_dispatch', function ($response, $server, $request) {
+    if ($request->get_method() !== 'POST'
+        || !preg_match('~^/contact-form-7/v1/contact-forms/(\d+)/feedback/?$~', $request->get_route(), $match)
+    ) {
+        return $response;
+    }
+
+    $started = microtime(true);
+    frame_mail_log('feedback_started', ['form_id' => (int) $match[1]]);
+
+    register_shutdown_function(function () use ($started) {
+        $last_error = error_get_last();
+        $fatal_types = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
+        frame_mail_log('feedback_finished', [
+            'http_status' => http_response_code(),
+            'duration_ms' => (int) round((microtime(true) - $started) * 1000),
+            'fatal_error_type' => ($last_error && ($last_error['type'] & $fatal_types))
+                ? $last_error['type']
+                : null,
+        ]);
+    });
+
+    return $response;
+}, 10, 3);
 
 /**
  * 1. CF7: before mail processing.
@@ -157,7 +147,7 @@ add_action('wpcf7_submit', function ($form, $result) {
         'form_id' => (int) $form->id(),
         'status' => (string) ($result['status'] ?? 'unknown'),
         'demo_mode' => !empty($result['demo_mode']),
-        'invalid_fields' => array_keys(
+        'invalid_field_count' => count(
             $result['invalid_fields'] ?? []
         ),
     ]);
@@ -243,7 +233,7 @@ add_action('phpmailer_init', function ($mailer) {
 
     $mailer->Debugoutput = function ($message, $level) {
 
-        if (stripos($message, 'SERVER -> CLIENT:') === false) {
+        if (!str_starts_with($message, 'SERVER -> CLIENT:')) {
             return;
         }
 
@@ -251,11 +241,11 @@ add_action('phpmailer_init', function ($mailer) {
         $response = trim(
             substr(
                 $message,
-                stripos($message, 'SERVER -> CLIENT:') + 17
+                strlen('SERVER -> CLIENT:')
             )
         );
 
-        if (preg_match('/^([245]\d{2})([ -])/', $response, $m)) {
+        if (preg_match('/^([2345]\d{2})([ -])/', $response, $m)) {
             frame_mail_log('smtp_server_response', [
                 'smtp_code' => (int) $m[1],
                 'continuation' => $m[2] === '-',
@@ -290,32 +280,8 @@ add_action('wp_mail_failed', function ($error) {
 
     frame_mail_log('wp_mail_failed', [
         'error_code' => $error->get_error_code(),
-        'error_message' => frame_mail_safe_error(
-            $error->get_error_message()
-        ),
         'exception_code' => is_array($data)
             ? ($data['phpmailer_exception_code'] ?? null)
             : null,
     ]);
 }, 10, 1);
-
-
-add_filter('wp_mail', function ($args) {
-    $recipients = $args['to'] ?? [];
-
-    if (is_string($recipients)) {
-        $recipients = explode(',', $recipients);
-    }
-
-    frame_mail_log('mail_diagnostics', [
-        'to' => array_map(
-            fn($email) => trim((string) $email),
-            (array) $recipients
-        ),
-        'subject_length' => strlen((string) ($args['subject'] ?? '')),
-        'message_length' => strlen((string) ($args['message'] ?? '')),
-        'headers' => $args['headers'] ?? [],
-    ]);
-
-    return $args;
-}, 9999);

@@ -1,10 +1,8 @@
-﻿import { gsap } from '../core/gsap.js';
-import { createScope } from '../core/lifecycle.js';
-import { getDealsOffset } from '../utils/deals-layout.js';
+﻿import { getDealsOffset } from '../utils/deals-layout.js';
 import { cssTimeToSeconds } from '../utils/css-time.js';
 
 /** Absolute cards reserve extra space after the active card; mobile keeps its flex track. */
-export function initDealsSlider(section, media) {
+export function initDealsSlider(section, media, { createScope, gsap }) {
     const track = section.querySelector('.deals-track');
     const viewport = section.querySelector('.deals-viewport');
     const slides = [...section.querySelectorAll('.deals-slide')];
