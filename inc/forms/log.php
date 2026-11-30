@@ -40,7 +40,40 @@ function frame_mail_log($event, array $data = [])
         return;
     }
 
-    error_log('[frame CF7] ' . $line);
+    $config_dir = is_file(ABSPATH . 'wp-config.php') ? ABSPATH : dirname(ABSPATH);
+    $log_dir = $config_dir . '/logs/contact-form-7';
+    if (!is_dir($log_dir) && !@mkdir($log_dir, 0750, true) && !is_dir($log_dir)) {
+        error_log('[frame CF7] Cannot create logs/contact-form-7');
+        return;
+    }
+
+    $log_path = $log_dir . '/submissions.php';
+    $file = !is_link($log_path) ? @fopen($log_path, 'ab') : false;
+    if ($file === false) {
+        error_log('[frame CF7] Cannot open logs/contact-form-7/submissions.php');
+        return;
+    }
+
+    try {
+        if (!flock($file, LOCK_EX)) {
+            error_log('[frame CF7] Cannot lock submissions.php');
+            return;
+        }
+
+        $stat = fstat($file);
+        if ($stat === false) {
+            error_log('[frame CF7] Cannot read submissions.php metadata');
+            return;
+        }
+
+        $entry = $stat['size'] === 0 ? "<?php http_response_code(404); exit; __halt_compiler();\n" : '';
+        $entry .= $line . "\n";
+        if (@fwrite($file, $entry) !== strlen($entry) || !fflush($file)) {
+            error_log('[frame CF7] Cannot write submissions.php');
+        }
+    } finally {
+        fclose($file);
+    }
 }
 
 add_filter('rest_pre_dispatch', function ($response, $server, $request) {
