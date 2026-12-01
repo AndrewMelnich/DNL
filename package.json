@@ -14,7 +14,8 @@
     "format:check": "prettier --check src/js build .github/workflows vite.config.js playwright.config.js eslint.config.js package.json .prettierrc.json",
     "check": "npm run lint && npm run format:check && npm test",
     "test:dev": "node --test \"build/tests/*.integration.js\"",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "test:general": "playwright test -c playwright.general.config.ts"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -41,10 +42,12 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.64.1",
     "autoprefixer": "^10.4.21",
+    "axe-core": "^4.14.1",
     "eslint": "^10.12.0",
     "fast-glob": "^3.3.3",
     "fonteditor-core": "^2.6.3",
     "globals": "^17.13.0",
+    "html-validator": "^6.0.1",
     "postcss": "^8.5.6",
     "prettier": "^3.9.9",
     "sass": "^1.93.2",
